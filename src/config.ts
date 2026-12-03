@@ -26,6 +26,8 @@ export type MiniMaxSettings = {
     webSearch: boolean;
     /** Local `minimax_media` tool for images and video. */
     media: boolean;
+    /** Image, video and speech generation tools. */
+    generation: boolean;
     /** Requested context window for the 1M models; 512K is MiniMax's recommendation. */
     context: ContextChoice;
 };
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: MiniMaxSettings = {
     quota: { show: true, windows: 2, refreshMinutes: 5, bar: false },
     webSearch: true,
     media: true,
+    generation: true,
     context: "512k",
 };
 
@@ -86,6 +89,7 @@ export function normalizeSettings(raw: unknown): MiniMaxSettings {
         },
         webSearch: booleanOr(value.webSearch, DEFAULT_SETTINGS.webSearch),
         media: booleanOr(value.media, DEFAULT_SETTINGS.media),
+        generation: booleanOr(value.generation, DEFAULT_SETTINGS.generation),
         context: value.context === "1m" ? "1m" : "512k",
     };
 }

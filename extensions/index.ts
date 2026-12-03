@@ -245,6 +245,7 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
                     `Quota refresh: ${settings.quota.refreshMinutes} min`,
                     `Web search tool: ${settings.webSearch ? "on" : "off"}`,
                     `Media tool: ${settings.media ? "on" : "off"}`,
+                    `Generation tools: ${settings.generation ? "on" : "off"}`,
                     `Context window: ${settings.context === "1m" ? "1M" : "512K"}`,
                     "Done",
                 ]);
@@ -264,6 +265,8 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
                     settings.webSearch = !settings.webSearch;
                 } else if (choice.startsWith("Media tool")) {
                     settings.media = !settings.media;
+                } else if (choice.startsWith("Generation tools")) {
+                    settings.generation = !settings.generation;
                 } else if (choice.startsWith("Context window")) {
                     // Re-register so the new window applies without a restart.
                     settings.context =

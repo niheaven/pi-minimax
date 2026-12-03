@@ -2,7 +2,7 @@
 
 MiniMax provider for [pi](https://github.com/earendil-works/pi).
 
-It reuses pi's own `minimax` and `minimax-cn` provider ids and drives the OpenAI Responses wire, which carries interleaved thinking, function calls and MiniMax's server-side tools. Beyond plain chat it adds `/login` for either platform, the live model catalog, Coding Plan quota, server-side `web_search`, and a local `minimax_media` tool for images and video.
+It reuses pi's own `minimax` and `minimax-cn` provider ids and drives the OpenAI Responses wire, which carries interleaved thinking, function calls and MiniMax's server-side tools. Beyond plain chat it adds `/login` for either platform, the live model catalog, Coding Plan quota, server-side `web_search`, media understanding, and image, video and speech generation.
 
 | Provider id  | Platform      | Responses endpoint          |
 | ------------ | ------------- | --------------------------- |
@@ -63,6 +63,17 @@ The 1M models operate at 512K by default, which is MiniMax's recommendation (and
 
 MiniMax only executes `web_search` as a server tool; its `code_interpreter` emits a text block instead of running, so it is not declared.
 
+### Generation tools
+
+| Tool | Model | Notes |
+| ---- | ----- | ----- |
+| `minimax_image_generate` | `MiniMax-H3-Image`, `MiniMax-H3-Image-Highspeed` | text-to-image or edit with 1-16 reference images; `size` or `aspectRatio` + `area` |
+| `minimax_video_generate` | `MiniMax-Hailuo-2.3` (default), `MiniMax-H3` | Hailuo 6/10s at 768P, 6s at 1080P; H3 4-15s at 768P/2K and needs the video add-on |
+| `minimax_text_to_speech` | `speech-2.8-hd` (default) | sync T2A v2, under 10000 characters |
+| `minimax_speech_to_text` | `asr-1.0` | json, verbose_json, srt or vtt |
+
+Generated files are written to `~/.pi/agent/minimax-media` and the tool returns the saved paths. Video is an async MiniMax task; the tool polls it and downloads the result, so one call can take several minutes. On the plan used for testing, H3-Image, Hailuo 2.3, `speech-2.8-hd` and `asr-1.0` work; `MiniMax-H3` video returns HTTP 402 because that plan has no video add-on.
+
 ## Quota
 
 `/minimax-quota` reads the Coding Plan usage API for the provider of the current model:
@@ -96,14 +107,16 @@ The footer shows the windows that remain, with the reset countdown of the first 
   },
   "webSearch": true,
   "media": true,
+  "generation": true,
   "context": "512k"
 }
 ```
 
 ## Limitations
 
-- Only chat models are registered. MiniMax also serves speech, image and video endpoints, but the docs here cover chat, media understanding and file management only, so those are not wired.
-- File listing, retrieval and deletion are not exposed as tools; the Files API is used only to upload an oversized video for `minimax_media`.
+- Only the three current chat models are registered; the live catalog still lists retired ids, which are filtered out.
+- File listing, retrieval and deletion are not exposed as tools; the Files API is used only for oversized media uploads.
+- Image generation returns `url` links that the tool downloads immediately (they expire after 24 hours); `b64_json` and streaming are not exposed.
 - Prompt caching is automatic on MiniMax; pi's explicit cache-retention fields are not sent.
 
 ## Development
