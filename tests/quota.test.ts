@@ -26,6 +26,7 @@ test("international counts are remaining requests", () => {
         now,
     );
     assert.deepEqual(report.errors, []);
+    assert.deepEqual(report.models, ["MiniMax-M4"]);
     assert.equal(report.windows.length, 2);
     const [fiveHour, weekly] = report.windows;
     assert.equal(fiveHour.key, "5h");

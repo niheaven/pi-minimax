@@ -2,6 +2,8 @@
 // `web_search` (its `code_interpreter` is never executed), and citations arrive
 // as `content[].annotations`, which pi's parser does not read.
 
+import { asObject, asString } from "./json.ts";
+
 export type ResponsesPayload = Record<string, unknown> & {
     tools?: unknown[];
 };
@@ -17,32 +19,60 @@ export type ProviderStreamEvent = {
     item?: StreamItem;
 };
 
+export type ToolUsageRecord = {
+    /** The model the counts belong to; a switch must not inherit them. */
+    model: string;
+    counts: Record<string, number>;
+};
+
+let lastToolUsage: ToolUsageRecord | undefined;
+
+/** Hosted tool counts from the most recent response, for `/minimax-tokens`. */
+export function toolUsage(): ToolUsageRecord | undefined {
+    return lastToolUsage;
+}
+
 type Citation = { title: string; url: string };
 
 const MAX_LINKS = 6;
 const MAX_PER_HOST = 2;
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-    return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : undefined;
+const asRecord = asObject;
+
+/** Function tools with the same name would be rejected as a duplicate. */
+export function dedupeTools(payload: ResponsesPayload): ResponsesPayload {
+    const tools = payload.tools;
+    if (!Array.isArray(tools)) return payload;
+    const seen = new Set<string>();
+    const unique = tools.filter((tool) => {
+        const name = (tool as { name?: unknown } | null)?.name;
+        if (typeof name !== "string") return true;
+        if (seen.has(name)) return false;
+        seen.add(name);
+        return true;
+    });
+    return unique.length === tools.length
+        ? payload
+        : { ...payload, tools: unique };
 }
 
-function asString(value: unknown): string | undefined {
-    return typeof value === "string" ? value : undefined;
-}
-
-/** Append MiniMax's server-side web_search unless the request already declares it. */
+/**
+ * Append MiniMax's server-side web_search unless the request already declares
+ * it. web_search brings the server's own web_fetch, so a client tool of that
+ * name becomes a duplicate the API rejects.
+ */
 export function addWebSearch(
     payload: ResponsesPayload | undefined,
     enabled: boolean,
 ): ResponsesPayload | undefined {
     if (!enabled || !payload) return payload;
-    const tools = Array.isArray(payload.tools) ? payload.tools : [];
+    const tools = (Array.isArray(payload.tools) ? payload.tools : []).filter(
+        (tool) => asString(asRecord(tool)?.name) !== "web_fetch",
+    );
     const declared = tools.some(
         (tool) => asString(asRecord(tool)?.type) === "web_search",
     );
-    if (declared) return payload;
+    if (declared) return { ...payload, tools };
     return { ...payload, tools: [...tools, { type: "web_search" }] };
 }
 
@@ -83,10 +113,7 @@ function annotationCitations(item: StreamItem | undefined): Citation[] {
     return links;
 }
 
-function appendSources(
-    item: StreamItem | undefined,
-    extra: Citation[],
-): void {
+function appendSources(item: StreamItem | undefined, extra: Citation[]): void {
     if (item?.type !== "message" || !Array.isArray(item.content)) return;
     const seen = new Set<string>();
     const perHost = new Map<string, number>();
@@ -125,16 +152,29 @@ function appendSources(
  * One augmenter per request: collect `web_search_call` sources while the stream
  * runs, then append them to the message item pi replaces the text with.
  */
-export function createStreamAugmenter(): (event: unknown) => void {
+export function createStreamAugmenter(
+    modelId: string,
+): (event: unknown) => void {
     const collected: Citation[] = [];
+    let searches = 0;
     return (event: unknown): void => {
         const streamEvent = asRecord(event) as ProviderStreamEvent | undefined;
-        if (streamEvent?.type !== "response.output_item.done") return;
-        const item = streamEvent.item;
-        if (item?.type === "web_search_call") {
-            collected.push(...collectCitations(item));
+        const type = streamEvent?.type;
+        if (type === "response.output_item.done") {
+            const item = streamEvent?.item;
+            if (item?.type === "web_search_call") {
+                searches += 1;
+                collected.push(...collectCitations(item));
+                return;
+            }
+            appendSources(item, collected);
             return;
         }
-        appendSources(item, collected);
+        if (type === "response.completed" && searches > 0) {
+            lastToolUsage = {
+                model: modelId,
+                counts: { web_search: searches },
+            };
+        }
     };
 }

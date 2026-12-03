@@ -20,8 +20,13 @@ export type ToolHost = {
     getSettings(): MiniMaxSettings;
     /** Provider id that owns the current model, or the last MiniMax one used. */
     currentProvider(ctx: ExtensionToolContext): string;
-    apiKey(ctx: ExtensionToolContext, provider: string): Promise<string | undefined>;
+    apiKey(
+        ctx: ExtensionToolContext,
+        provider: string,
+    ): Promise<string | undefined>;
     rootUrl(provider: string): string;
+    /** True when the Coding Plan quota reports an H3 video bucket. */
+    h3Available(ctx: ExtensionToolContext): Promise<boolean>;
 };
 
 const MEDIA_INPUT = Type.Object({
@@ -31,7 +36,11 @@ const MEDIA_INPUT = Type.Object({
     }),
     detail: Type.Optional(
         Type.Union(
-            [Type.Literal("low"), Type.Literal("default"), Type.Literal("high")],
+            [
+                Type.Literal("low"),
+                Type.Literal("default"),
+                Type.Literal("high"),
+            ],
             {
                 description:
                     "Understanding detail. low is cheapest: a few hundred tokens per image",
@@ -74,15 +83,24 @@ const IMAGE_INPUT = Type.Object({
         }),
     ),
     aspectRatio: Type.Optional(
-        Type.String({ description: 'Aspect ratio such as "16:9", "1:1", "21:9"' }),
-    ),
-    area: Type.Optional(
-        Type.Union([Type.Literal("1K"), Type.Literal("2K"), Type.Literal("4K")], {
-            description: "Target area when size is not exact (default 4K)",
+        Type.String({
+            description: 'Aspect ratio such as "16:9", "1:1", "21:9"',
         }),
     ),
+    area: Type.Optional(
+        Type.Union(
+            [Type.Literal("1K"), Type.Literal("2K"), Type.Literal("4K")],
+            {
+                description: "Target area when size is not exact (default 4K)",
+            },
+        ),
+    ),
     n: Type.Optional(
-        Type.Integer({ description: "Images to generate (1-10, default 1)", minimum: 1, maximum: 10 }),
+        Type.Integer({
+            description: "Images to generate (1-10, default 1)",
+            minimum: 1,
+            maximum: 10,
+        }),
     ),
     images: Type.Optional(
         Type.Array(Type.String(), {
@@ -125,7 +143,9 @@ const VIDEO_INPUT = Type.Object({
         Type.String({ description: "Local path or URL for the first frame" }),
     ),
     lastFrame: Type.Optional(
-        Type.String({ description: "Local path or URL for the last frame (H3 only)" }),
+        Type.String({
+            description: "Local path or URL for the last frame (H3 only)",
+        }),
     ),
     generateAudio: Type.Optional(
         Type.Boolean({ description: "H3: include audio (default true)" }),
@@ -141,9 +161,7 @@ const SPEECH_INPUT = Type.Object({
             description: 'System voice id (default "male-qn-qingse")',
         }),
     ),
-    model: Type.Optional(
-        Type.String({ description: "Default speech-2.8-hd" }),
-    ),
+    model: Type.Optional(Type.String({ description: "Default speech-2.8-hd" })),
     format: Type.Optional(
         Type.Union(
             [
@@ -156,9 +174,7 @@ const SPEECH_INPUT = Type.Object({
             { description: "Audio format (default mp3)" },
         ),
     ),
-    sampleRate: Type.Optional(
-        Type.Integer({ description: "Default 32000" }),
-    ),
+    sampleRate: Type.Optional(Type.Integer({ description: "Default 32000" })),
     speed: Type.Optional(
         Type.Number({ description: "Speed 0.5-2, default 1" }),
     ),
@@ -195,9 +211,9 @@ function toolError(message: string) {
 
 // pi-lens-ignore: high-complexity -- five tools are a flat registration table
 export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
-    async function target(ctx: ExtensionToolContext): Promise<
-        { apiKey: string; rootUrl: string } | undefined
-    > {
+    async function target(
+        ctx: ExtensionToolContext,
+    ): Promise<{ apiKey: string; rootUrl: string } | undefined> {
         const provider = host.currentProvider(ctx);
         const apiKey = await host.apiKey(ctx, provider);
         if (!apiKey) return undefined;
@@ -216,7 +232,9 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
         parameters: MEDIA_INPUT,
         async execute(_toolCallId, params, signal, _onUpdate, ctx) {
             if (!host.getSettings().media) {
-                return toolError("minimax_media is disabled in /minimax-settings.");
+                return toolError(
+                    "minimax_media is disabled in /minimax-settings.",
+                );
             }
             const creds = await target(ctx);
             if (!creds) {
@@ -245,7 +263,9 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
                     },
                 };
             } catch (error) {
-                return toolError(`minimax_media failed: ${errorMessage(error)}`);
+                return toolError(
+                    `minimax_media failed: ${errorMessage(error)}`,
+                );
             }
         },
     });
@@ -258,7 +278,8 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
         promptSnippet: "Generate or edit an image with MiniMax",
         parameters: IMAGE_INPUT,
         async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-            if (!host.getSettings().generation) {
+            const settings = host.getSettings();
+            if (!settings.generation) {
                 return toolError(
                     "Generation tools are disabled in /minimax-settings.",
                 );
@@ -274,10 +295,14 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
                     rootUrl: creds.rootUrl,
                     apiKey: creds.apiKey,
                     prompt: params.prompt,
-                    model: params.model,
+                    model: params.model ?? settings.imageModel,
                     size: params.size,
                     aspectRatio: params.aspectRatio,
-                    area: params.area,
+                    area:
+                        params.area ??
+                        (settings.imageSize === "auto"
+                            ? undefined
+                            : settings.imageSize),
                     n: params.n,
                     images: params.images,
                     disablePromptEnhanced: params.disablePromptEnhanced,
@@ -287,11 +312,14 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
                     `Generated ${result.paths.length} image(s) with ${result.model}:`,
                     ...result.paths.map((path) => `- ${path}`),
                     ...result.failed.map(
-                        (item) => `- image ${item.index} failed: ${item.message}`,
+                        (item) =>
+                            `- image ${item.index} failed: ${item.message}`,
                     ),
                 ];
                 return {
-                    content: [{ type: "text" as const, text: lines.join("\n") }],
+                    content: [
+                        { type: "text" as const, text: lines.join("\n") },
+                    ],
                     details: { paths: result.paths, failed: result.failed },
                 };
             } catch (error) {
@@ -310,7 +338,8 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
         promptSnippet: "Generate a video with MiniMax",
         parameters: VIDEO_INPUT,
         async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-            if (!host.getSettings().generation) {
+            const settings = host.getSettings();
+            if (!settings.generation) {
                 return toolError(
                     "Generation tools are disabled in /minimax-settings.",
                 );
@@ -322,13 +351,24 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
                 );
             }
             try {
+                const model =
+                    params.model ??
+                    (settings.videoModel === "auto"
+                        ? (await host.h3Available(ctx))
+                            ? "MiniMax-H3"
+                            : "MiniMax-Hailuo-2.3"
+                        : settings.videoModel);
                 const result = await generateVideo({
                     rootUrl: creds.rootUrl,
                     apiKey: creds.apiKey,
                     prompt: params.prompt,
-                    model: params.model,
+                    model,
                     duration: params.duration,
-                    resolution: params.resolution,
+                    resolution:
+                        params.resolution ??
+                        (settings.videoResolution === "auto"
+                            ? undefined
+                            : settings.videoResolution),
                     ratio: params.ratio,
                     firstFrame: params.firstFrame,
                     lastFrame: params.lastFrame,
@@ -360,7 +400,8 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
         promptSnippet: "Synthesize speech with MiniMax",
         parameters: SPEECH_INPUT,
         async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-            if (!host.getSettings().generation) {
+            const settings = host.getSettings();
+            if (!settings.generation) {
                 return toolError(
                     "Generation tools are disabled in /minimax-settings.",
                 );
@@ -377,7 +418,7 @@ export function registerTools(pi: ExtensionAPI, host: ToolHost): void {
                     apiKey: creds.apiKey,
                     text: params.text,
                     voice: params.voice,
-                    model: params.model,
+                    model: params.model ?? settings.speechModel,
                     format: params.format,
                     sampleRate: params.sampleRate,
                     speed: params.speed,

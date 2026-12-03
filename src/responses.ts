@@ -7,6 +7,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/compat";
 import {
     addWebSearch,
     createStreamAugmenter,
+    dedupeTools,
     type ResponsesPayload,
 } from "./hosted.ts";
 
@@ -15,13 +16,14 @@ type StreamEventHook = NonNullable<StreamOptions["onProviderStreamEvent"]>;
 
 function withMiniMaxOptions<T extends StreamOptions | undefined>(
     options: T,
+    modelId: string,
     webSearchEnabled: () => boolean,
 ): T {
     const originalPayload = options?.onPayload;
     const onPayload: PayloadHook = async (payload, model) => {
         const injected =
             addWebSearch(
-                payload as ResponsesPayload,
+                dedupeTools(payload as ResponsesPayload),
                 webSearchEnabled(),
             ) ?? payload;
         const replaced = await originalPayload?.(injected, model);
@@ -29,7 +31,9 @@ function withMiniMaxOptions<T extends StreamOptions | undefined>(
     };
 
     const originalEvent = options?.onProviderStreamEvent;
-    const augment = createStreamAugmenter();
+    // One augmenter per request, so the citation list does not leak between
+    // responses.
+    const augment = createStreamAugmenter(modelId);
     const onProviderStreamEvent: StreamEventHook = async (event, model) => {
         augment(event);
         await originalEvent?.(event, model);
@@ -49,7 +53,7 @@ export function createResponsesApi(webSearchEnabled: () => boolean) {
             responses.streamSimple(
                 model,
                 context,
-                withMiniMaxOptions(options, webSearchEnabled),
+                withMiniMaxOptions(options, model.id, webSearchEnabled),
             ),
     };
 }

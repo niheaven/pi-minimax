@@ -4,6 +4,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { agentDir } from "./config.ts";
+import { asObject, asString } from "./json.ts";
 
 const REQUEST_TIMEOUT_MS = 600_000;
 const POLL_INTERVAL_MS = 10_000;
@@ -34,15 +35,7 @@ export function mediaDir(): string {
     return join(agentDir(), "minimax-media");
 }
 
-function asRecord(value: unknown): JsonRecord | undefined {
-    return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as JsonRecord)
-        : undefined;
-}
-
-function asString(value: unknown): string | undefined {
-    return typeof value === "string" ? value : undefined;
-}
+const asRecord = asObject;
 
 export function httpError(status: number, body: string): Error {
     try {
@@ -51,7 +44,9 @@ export function httpError(status: number, body: string): Error {
         const base = asRecord(payload?.base_resp);
         const detail =
             asString(error?.message) ?? asString(base?.status_msg) ?? body;
-        return new Error(`MiniMax HTTP ${status}: ${String(detail).slice(0, 400)}`);
+        return new Error(
+            `MiniMax HTTP ${status}: ${String(detail).slice(0, 400)}`,
+        );
     } catch {
         return new Error(`MiniMax HTTP ${status}: ${body.slice(0, 400)}`);
     }
@@ -113,8 +108,13 @@ async function getJson(
     return payload;
 }
 
-async function download(url: string, signal?: AbortSignal): Promise<Uint8Array> {
-    const response = await fetch(url, { signal: timeout(signal, REQUEST_TIMEOUT_MS) });
+async function download(
+    url: string,
+    signal?: AbortSignal,
+): Promise<Uint8Array> {
+    const response = await fetch(url, {
+        signal: timeout(signal, REQUEST_TIMEOUT_MS),
+    });
     if (!response.ok) {
         throw new Error(`Download failed with HTTP ${response.status}`);
     }
@@ -139,10 +139,13 @@ async function dataUri(path: string): Promise<string> {
     if (/^https?:\/\//i.test(path)) return path;
     const extension = extname(path).slice(1).toLowerCase();
     const mime = IMAGE_MIMES[extension];
-    if (!mime) throw new Error(`Unsupported image type: .${extension || "(none)"}`);
+    if (!mime)
+        throw new Error(`Unsupported image type: .${extension || "(none)"}`);
     const bytes = await readFile(path);
     if (bytes.byteLength > 64 * 1024 * 1024) {
-        throw new Error(`Reference image is ${bytes.byteLength} bytes; the limit is 64 MiB.`);
+        throw new Error(
+            `Reference image is ${bytes.byteLength} bytes; the limit is 64 MiB.`,
+        );
     }
     return `data:${mime};base64,${bytes.toString("base64")}`;
 }
@@ -191,7 +194,9 @@ export async function generateImages(req: ImageRequest): Promise<ImageResult> {
     const editing = (req.images?.length ?? 0) > 0;
     if (editing) {
         body.images = await Promise.all(
-            (req.images ?? []).map(async (path) => ({ image_url: await dataUri(path) })),
+            (req.images ?? []).map(async (path) => ({
+                image_url: await dataUri(path),
+            })),
         );
     }
     const payload = await postJson(
@@ -217,7 +222,9 @@ export async function generateImages(req: ImageRequest): Promise<ImageResult> {
             });
             continue;
         }
-        paths.push(await save(await download(url, req.signal), extension, "image"));
+        paths.push(
+            await save(await download(url, req.signal), extension, "image"),
+        );
     }
     if (paths.length === 0) {
         throw new Error(
@@ -226,7 +233,11 @@ export async function generateImages(req: ImageRequest): Promise<ImageResult> {
                 : "MiniMax returned no images",
         );
     }
-    return { paths, failed, model: asString(payload.model) ?? String(body.model) };
+    return {
+        paths,
+        failed,
+        model: asString(payload.model) ?? String(body.model),
+    };
 }
 
 // ── Video generation ────────────────────────────────────────────────
@@ -256,11 +267,24 @@ export function isH3(model: string): boolean {
     return model === "MiniMax-H3";
 }
 
+/** A quota bucket named `h3`/`video_h3` means the plan includes H3 video. */
+export function isH3QuotaModel(name: string): boolean {
+    return /^(?:video[-_ ]?)?(?:minimax[-_ ]?)?h3(?:[-_ ]?video)?$/i.test(
+        name.trim(),
+    );
+}
+
 export function h3Body(req: VideoRequest): JsonRecord {
     const model = req.model ?? "MiniMax-H3";
     const duration = req.duration ?? 6;
     if (duration < 4 || duration > 15) {
-        throw new Error("MiniMax-H3 duration must be between 4 and 15 seconds.");
+        throw new Error(
+            "MiniMax-H3 duration must be between 4 and 15 seconds.",
+        );
+    }
+    const resolution = req.resolution ?? "768P";
+    if (resolution !== "768P" && resolution !== "2K") {
+        throw new Error("MiniMax-H3 resolution must be 768P or 2K.");
     }
     const content: JsonRecord[] = [{ type: "text", text: req.prompt }];
     if (req.firstFrame) {
@@ -281,7 +305,7 @@ export function h3Body(req: VideoRequest): JsonRecord {
         model,
         content,
         duration,
-        resolution: req.resolution ?? "768P",
+        resolution,
         generate_audio: req.generateAudio ?? true,
     };
     // Text-to-video requires an explicit ratio; image-to-video takes it from the frame.
@@ -299,17 +323,19 @@ export function hailuoBody(req: VideoRequest): JsonRecord {
     if (duration === 10 && resolution === "1080P") {
         throw new Error(`${model} supports 1080P only at 6 seconds.`);
     }
-    const body: JsonRecord = { model, prompt: req.prompt, duration, resolution };
+    const body: JsonRecord = {
+        model,
+        prompt: req.prompt,
+        duration,
+        resolution,
+    };
     if (req.firstFrame) body.first_frame_image = req.firstFrame;
     if (req.lastFrame) body.last_frame_image = req.lastFrame;
     return body;
 }
 
 async function waitForVideo(
-    query: () => Promise<
-        | { done: true; url: string }
-        | { done: false }
-    >,
+    query: () => Promise<{ done: true; url: string } | { done: false }>,
     signal?: AbortSignal,
 ): Promise<string> {
     const deadline = Date.now() + POLL_TIMEOUT_MS;
@@ -357,7 +383,8 @@ async function generateH3(req: VideoRequest): Promise<VideoResult> {
         if (state === "succeeded") {
             const content = asRecord(task?.content);
             const downloadUrl = asString(content?.url);
-            if (!downloadUrl) throw new Error("Video task succeeded without a URL");
+            if (!downloadUrl)
+                throw new Error("Video task succeeded without a URL");
             return { done: true, url: downloadUrl };
         }
         if (state === "failed" || state === "cancelled") {
@@ -369,7 +396,11 @@ async function generateH3(req: VideoRequest): Promise<VideoResult> {
         return { done: false };
     }, req.signal);
 
-    return { path: await save(await download(url, req.signal), "mp4", "video"), model, taskId };
+    return {
+        path: await save(await download(url, req.signal), "mp4", "video"),
+        model,
+        taskId,
+    };
 }
 
 async function generateHailuo(req: VideoRequest): Promise<VideoResult> {
@@ -395,14 +426,16 @@ async function generateHailuo(req: VideoRequest): Promise<VideoResult> {
         const state = asString(status.status);
         if (state === "Success") {
             const fileId = asString(status.file_id);
-            if (!fileId) throw new Error("Video task succeeded without a file_id");
+            if (!fileId)
+                throw new Error("Video task succeeded without a file_id");
             const info = await getJson(
                 `${req.rootUrl}/v1/files/retrieve?file_id=${encodeURIComponent(fileId)}`,
                 req.apiKey,
                 req.signal,
             );
             const downloadUrl = asString(asRecord(info.file)?.download_url);
-            if (!downloadUrl) throw new Error("MiniMax returned no download_url");
+            if (!downloadUrl)
+                throw new Error("MiniMax returned no download_url");
             return { done: true, url: downloadUrl };
         }
         if (state === "Fail") {
@@ -411,7 +444,11 @@ async function generateHailuo(req: VideoRequest): Promise<VideoResult> {
         return { done: false };
     }, req.signal);
 
-    return { path: await save(await download(url, req.signal), "mp4", "video"), model, taskId };
+    return {
+        path: await save(await download(url, req.signal), "mp4", "video"),
+        model,
+        taskId,
+    };
 }
 
 export async function generateVideo(req: VideoRequest): Promise<VideoResult> {
@@ -488,7 +525,9 @@ export type TranscribeResult = {
     format: string;
 };
 
-export async function transcribe(req: TranscribeRequest): Promise<TranscribeResult> {
+export async function transcribe(
+    req: TranscribeRequest,
+): Promise<TranscribeResult> {
     const format = req.responseFormat ?? "json";
     const bytes = await readFile(req.path);
     const size = (await stat(req.path)).size;
@@ -520,7 +559,10 @@ export async function transcribe(req: TranscribeRequest): Promise<TranscribeResu
     checkBase(payload ?? {});
     return {
         text: asString(payload?.text) ?? raw,
-        duration: typeof payload?.duration === "number" ? payload.duration : undefined,
+        duration:
+            typeof payload?.duration === "number"
+                ? payload.duration
+                : undefined,
         format,
     };
 }

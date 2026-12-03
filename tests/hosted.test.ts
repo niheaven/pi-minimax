@@ -3,24 +3,50 @@ import { test } from "node:test";
 import {
     addWebSearch,
     createStreamAugmenter,
+    dedupeTools,
 } from "../src/hosted.ts";
 
 test("web_search is appended once and kept when already declared", () => {
-    const first = addWebSearch({ tools: [{ type: "function", name: "bash" }] }, true);
+    const first = addWebSearch(
+        { tools: [{ type: "function", name: "bash" }] },
+        true,
+    );
+    const firstTools = (first?.tools ?? []) as { type: string }[];
     assert.deepEqual(
-        (first?.tools as { type: string }[]).map((tool) => tool.type),
+        firstTools.map((tool) => tool.type),
         ["function", "web_search"],
     );
 
     const already = addWebSearch({ tools: [{ type: "web_search" }] }, true);
-    assert.equal((already?.tools as unknown[]).length, 1);
+    const alreadyTools = (already?.tools ?? []) as unknown[];
+    assert.equal(alreadyTools.length, 1);
 
     const off = addWebSearch({ tools: [] }, false);
     assert.deepEqual(off?.tools, []);
+
+    const clash = addWebSearch(
+        { tools: [{ type: "function", name: "web_fetch" }] },
+        true,
+    );
+    assert.deepEqual(clash?.tools, [{ type: "web_search" }]);
+});
+
+test("duplicate function tool names are collapsed, hosted tools kept", () => {
+    const payload = dedupeTools({
+        tools: [
+            { type: "function", name: "web_fetch" },
+            { type: "function", name: "web_fetch" },
+            { type: "web_search" },
+        ],
+    });
+    assert.deepEqual(payload.tools, [
+        { type: "function", name: "web_fetch" },
+        { type: "web_search" },
+    ]);
 });
 
 test("annotations are appended to the finished message text once", () => {
-    const augment = createStreamAugmenter();
+    const augment = createStreamAugmenter("MiniMax-M4");
     const message = {
         type: "message",
         content: [
@@ -28,8 +54,16 @@ test("annotations are appended to the finished message text once", () => {
                 type: "output_text",
                 text: "answer",
                 annotations: [
-                    { type: "url_citation", title: "Source A", url: "https://a.example/x" },
-                    { type: "url_citation", title: "Source A again", url: "https://a.example/x" },
+                    {
+                        type: "url_citation",
+                        title: "Source A",
+                        url: "https://a.example/x",
+                    },
+                    {
+                        type: "url_citation",
+                        title: "Source A again",
+                        url: "https://a.example/x",
+                    },
                 ],
             },
         ],
@@ -41,7 +75,7 @@ test("annotations are appended to the finished message text once", () => {
 });
 
 test("web_search_call sources are collected before the message closes", () => {
-    const augment = createStreamAugmenter();
+    const augment = createStreamAugmenter("MiniMax-M4");
     augment({
         type: "response.output_item.done",
         item: {

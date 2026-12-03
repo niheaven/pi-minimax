@@ -38,10 +38,20 @@ export const PROVIDERS: readonly ProviderSpec[] = [
     },
 ];
 
-export function providerEntry(id: string | undefined): ProviderSpec | undefined {
+export function providerEntry(
+    id: string | undefined,
+): ProviderSpec | undefined {
     return PROVIDERS.find((entry) => entry.id === id);
 }
 
 export function isOurProvider(id: string | undefined): boolean {
     return providerEntry(id) !== undefined;
+}
+
+/** The platform whose key is configured, used when no MiniMax model is active. */
+export function configuredProviderId(
+    env: NodeJS.ProcessEnv = process.env,
+): string {
+    const configured = PROVIDERS.find((spec) => env[spec.envKey]?.trim());
+    return configured?.id ?? PROVIDERS[0].id;
 }

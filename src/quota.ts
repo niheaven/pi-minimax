@@ -2,6 +2,7 @@
 // opposite count semantics: China reports the used count, international the
 // remaining one. Both are normalized to used/limit/remaining here.
 
+import { asObject, asString } from "./json.ts";
 import type { ProviderSpec, Region } from "./providers.ts";
 
 export type QuotaWindow = {
@@ -17,6 +18,8 @@ export type QuotaReport = {
     at: number;
     windows: QuotaWindow[];
     errors: string[];
+    /** Every `model_remains` name, so callers can see video/H3 buckets too. */
+    models?: string[];
 };
 
 type Remain = {
@@ -61,11 +64,7 @@ const WINDOW_SPECS: readonly WindowSpec[] = [
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-    return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : undefined;
-}
+const asRecord = asObject;
 
 function isFiniteNumber(value: unknown): value is number {
     return typeof value === "number" && Number.isFinite(value);
@@ -75,9 +74,7 @@ function roundPercent(value: number): number {
     return Math.min(100, Math.max(0, Math.round(value)));
 }
 
-function text(value: unknown): string | undefined {
-    return typeof value === "string" ? value : undefined;
-}
+const text = asString;
 
 function usable(value: unknown): value is Remain {
     const model = asRecord(value);
@@ -135,7 +132,8 @@ function windowRow(
     // New plan rows only report a percent. China's counts never fall back to it
     // except on the `general` bucket row.
     const percent =
-        region === "international" || model.model_name.trim().toLowerCase() === "general"
+        region === "international" ||
+        model.model_name.trim().toLowerCase() === "general"
             ? spec.percent(model)
             : undefined;
     if (!isFiniteNumber(percent)) return undefined;
@@ -201,13 +199,16 @@ export function parseQuota(
         return {
             at: now,
             windows: [],
-            errors: [
-                `MiniMax quota error: ${message(base?.status_msg)}`,
-            ],
+            errors: [`MiniMax quota error: ${message(base?.status_msg)}`],
         };
     }
 
-    const models = (Array.isArray(body?.model_remains) ? body.model_remains : [])
+    const all = Array.isArray(body?.model_remains) ? body.model_remains : [];
+    const names = all
+        .map(asRecord)
+        .map((model) => model?.model_name)
+        .filter((name): name is string => typeof name === "string");
+    const models = all
         .filter(usable)
         .filter((model) => isCodingModel(model.model_name));
     const canonical = selectCanonicalModel(models, region, now);
@@ -216,9 +217,15 @@ export function parseQuota(
             at: now,
             windows: [],
             errors: ["No MiniMax coding model reported quota."],
+            models: names,
         };
     }
-    return { at: now, windows: rowsFor(canonical, region, now), errors: [] };
+    return {
+        at: now,
+        windows: rowsFor(canonical, region, now),
+        errors: [],
+        models: names,
+    };
 }
 
 export async function fetchQuota(

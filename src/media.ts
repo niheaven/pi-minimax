@@ -4,6 +4,7 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
+import { asObject, asString } from "./json.ts";
 
 const VIDEO_MIMES: Record<string, string> = {
     mp4: "video/mp4",
@@ -44,15 +45,7 @@ export type MediaResult = {
 
 type JsonRecord = Record<string, unknown>;
 
-function asRecord(value: unknown): JsonRecord | undefined {
-    return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as JsonRecord)
-        : undefined;
-}
-
-function asString(value: unknown): string | undefined {
-    return typeof value === "string" ? value : undefined;
-}
+const asRecord = asObject;
 
 function apiError(status: number, body: string): Error {
     try {
@@ -60,10 +53,10 @@ function apiError(status: number, body: string): Error {
         const error = asRecord(payload?.error);
         const base = asRecord(payload?.base_resp);
         const detail =
-            asString(error?.message) ??
-            asString(base?.status_msg) ??
-            body;
-        return new Error(`MiniMax HTTP ${status}: ${String(detail).slice(0, 300)}`);
+            asString(error?.message) ?? asString(base?.status_msg) ?? body;
+        return new Error(
+            `MiniMax HTTP ${status}: ${String(detail).slice(0, 300)}`,
+        );
     } catch {
         return new Error(`MiniMax HTTP ${status}: ${body.slice(0, 300)}`);
     }
@@ -121,9 +114,7 @@ function outputText(payload: JsonRecord): string {
     const text = output
         .map(asRecord)
         .filter((item) => item?.type === "message")
-        .flatMap((item) =>
-            Array.isArray(item?.content) ? item.content : [],
-        )
+        .flatMap((item) => (Array.isArray(item?.content) ? item.content : []))
         .map((part) => asString(asRecord(part)?.text) ?? "")
         .join("");
     if (text) return text;
@@ -195,10 +186,7 @@ export async function describeMedia(req: MediaRequest): Promise<MediaResult> {
                 {
                     type: "message",
                     role: "user",
-                    content: [
-                        { type: "input_text", text: req.prompt },
-                        part,
-                    ],
+                    content: [{ type: "input_text", text: req.prompt }, part],
                 },
             ],
             stream: false,
@@ -226,7 +214,9 @@ export async function describeMedia(req: MediaRequest): Promise<MediaResult> {
     }
 
     return {
-        text: outputText(payload) || JSON.stringify(payload.output ?? []).slice(0, 2000),
+        text:
+            outputText(payload) ||
+            JSON.stringify(payload.output ?? []).slice(0, 2000),
         model: asString(payload.model),
         bytes: bytes.size,
         uploaded,

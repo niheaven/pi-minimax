@@ -8,15 +8,13 @@ const china = PROVIDERS[1];
 
 test("only the current lineup is registered", () => {
     const ids = buildModels(international).map((model) => model.id);
-    assert.deepEqual(ids, [
-        "MiniMax-M4",
-        "MiniMax-M3.1-Flash",
-        "MiniMax-M3",
-    ]);
+    assert.deepEqual(ids, ["MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"]);
 });
 
 test("M4 uses the Responses wire and cannot switch thinking off", () => {
-    const m4 = buildModels(international).find((model) => model.id === "MiniMax-M4");
+    const m4 = buildModels(international).find(
+        (model) => model.id === "MiniMax-M4",
+    );
     assert.ok(m4);
     assert.equal(m4.api, "openai-responses");
     assert.equal(m4.reasoning, true);
@@ -27,7 +25,9 @@ test("M4 uses the Responses wire and cannot switch thinking off", () => {
 });
 
 test("M3 can switch thinking off with effort none", () => {
-    const m3 = buildModels(international).find((model) => model.id === "MiniMax-M3");
+    const m3 = buildModels(international).find(
+        (model) => model.id === "MiniMax-M3",
+    );
     assert.ok(m3);
     assert.equal(m3.thinkingLevelMap?.off, "none");
 });
@@ -49,7 +49,13 @@ test("each region points at its own /v1 Responses endpoint", () => {
 
 test("retired and non-chat ids in the live list are ignored", () => {
     const models = mergeCatalog(
-        ["MiniMax-M4", "MiniMax-M2", "MiniMax-M2.5", "speech-2.6", "MiniMax-M3"],
+        [
+            "MiniMax-M4",
+            "MiniMax-M2",
+            "MiniMax-M2.5",
+            "speech-2.6",
+            "MiniMax-M3",
+        ],
         international,
     );
     assert.deepEqual(

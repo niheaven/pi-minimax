@@ -12,13 +12,70 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 
 export type ContextChoice = "512k" | "1m";
+/** How many quota windows the footer shows: 1 = 5h, 2 = 5h + 1w, all = every reported window. */
+export type FooterWindows = 1 | 2 | "all";
+export type ImageModel = "MiniMax-H3-Image" | "MiniMax-H3-Image-Highspeed";
+export type ImageSize = "auto" | "1K" | "2K" | "4K";
+export type VideoModel =
+    | "auto"
+    | "MiniMax-Hailuo-2.3"
+    | "MiniMax-Hailuo-2.3-Fast"
+    | "MiniMax-Hailuo-02"
+    | "MiniMax-H3";
+export type VideoResolution =
+    | "auto"
+    | "512P"
+    | "720P"
+    | "768P"
+    | "1080P"
+    | "2K";
+export type SpeechModel =
+    | "speech-2.8-hd"
+    | "speech-2.8-turbo"
+    | "speech-2.6-hd"
+    | "speech-2.6-turbo"
+    | "speech-02-hd"
+    | "speech-02-turbo"
+    | "speech-01-hd"
+    | "speech-01-turbo";
+
+export const IMAGE_MODELS: readonly ImageModel[] = [
+    "MiniMax-H3-Image",
+    "MiniMax-H3-Image-Highspeed",
+];
+export const IMAGE_SIZES: readonly ImageSize[] = ["auto", "1K", "2K", "4K"];
+export const VIDEO_MODELS: readonly VideoModel[] = [
+    "auto",
+    "MiniMax-Hailuo-2.3",
+    "MiniMax-Hailuo-2.3-Fast",
+    "MiniMax-Hailuo-02",
+    "MiniMax-H3",
+];
+export const VIDEO_RESOLUTIONS: readonly VideoResolution[] = [
+    "auto",
+    "512P",
+    "720P",
+    "768P",
+    "1080P",
+    "2K",
+];
+export const SPEECH_MODELS: readonly SpeechModel[] = [
+    "speech-2.8-hd",
+    "speech-2.8-turbo",
+    "speech-2.6-hd",
+    "speech-2.6-turbo",
+    "speech-02-hd",
+    "speech-02-turbo",
+    "speech-01-hd",
+    "speech-01-turbo",
+];
 
 export type MiniMaxSettings = {
     quota: {
         /** Footer visibility; `/minimax-quota` always works. */
         show: boolean;
-        /** How many quota windows the footer shows (1-2). */
-        windows: number;
+        /** How many quota windows the footer shows. */
+        windows: FooterWindows;
         refreshMinutes: number;
         bar: boolean;
     };
@@ -26,18 +83,33 @@ export type MiniMaxSettings = {
     webSearch: boolean;
     /** Local `minimax_media` tool for images and video. */
     media: boolean;
+    /** 0 refreshes the catalog on every start; otherwise reuse it for this many hours. */
+    modelSyncHours: number;
     /** Image, video and speech generation tools. */
     generation: boolean;
     /** Requested context window for the 1M models; 512K is MiniMax's recommendation. */
     context: ContextChoice;
+    /** Defaults for the generation tools. */
+    imageModel: ImageModel;
+    imageSize: ImageSize;
+    /** `auto` picks H3 when the Coding Plan quota reports an H3 bucket. */
+    videoModel: VideoModel;
+    videoResolution: VideoResolution;
+    speechModel: SpeechModel;
 };
 
 export const DEFAULT_SETTINGS: MiniMaxSettings = {
-    quota: { show: true, windows: 2, refreshMinutes: 5, bar: false },
+    quota: { show: true, windows: 1, refreshMinutes: 5, bar: false },
     webSearch: true,
     media: true,
+    modelSyncHours: 6,
     generation: true,
     context: "512k",
+    imageModel: "MiniMax-H3-Image",
+    imageSize: "auto",
+    videoModel: "auto",
+    videoResolution: "auto",
+    speechModel: "speech-2.8-hd",
 };
 
 export function agentDir(): string {
@@ -72,13 +144,21 @@ function numberIn(
         : fallback;
 }
 
+/** `1`, `2` or `"all"`; anything else falls back to the shortest window. */
+export function footerWindows(value: unknown): FooterWindows {
+    if (value === "all") return "all";
+    if (value === 1 || value === "1") return 1;
+    if (value === 2 || value === "2") return 2;
+    return DEFAULT_SETTINGS.quota.windows;
+}
+
 export function normalizeSettings(raw: unknown): MiniMaxSettings {
     const value = record(raw);
     const quota = record(value.quota);
     return {
         quota: {
             show: booleanOr(quota.show, DEFAULT_SETTINGS.quota.show),
-            windows: numberIn(quota.windows, DEFAULT_SETTINGS.quota.windows, 1, 2),
+            windows: footerWindows(quota.windows),
             refreshMinutes: numberIn(
                 quota.refreshMinutes,
                 DEFAULT_SETTINGS.quota.refreshMinutes,
@@ -89,14 +169,58 @@ export function normalizeSettings(raw: unknown): MiniMaxSettings {
         },
         webSearch: booleanOr(value.webSearch, DEFAULT_SETTINGS.webSearch),
         media: booleanOr(value.media, DEFAULT_SETTINGS.media),
+        modelSyncHours: numberIn(
+            value.modelSyncHours,
+            DEFAULT_SETTINGS.modelSyncHours,
+            0,
+            720,
+        ),
         generation: booleanOr(value.generation, DEFAULT_SETTINGS.generation),
         context: value.context === "1m" ? "1m" : "512k",
+        imageModel: oneOf(
+            value.imageModel,
+            IMAGE_MODELS,
+            DEFAULT_SETTINGS.imageModel,
+        ),
+        imageSize: oneOf(
+            value.imageSize,
+            IMAGE_SIZES,
+            DEFAULT_SETTINGS.imageSize,
+        ),
+        videoModel: oneOf(
+            value.videoModel,
+            VIDEO_MODELS,
+            DEFAULT_SETTINGS.videoModel,
+        ),
+        videoResolution: oneOf(
+            value.videoResolution,
+            VIDEO_RESOLUTIONS,
+            DEFAULT_SETTINGS.videoResolution,
+        ),
+        speechModel: oneOf(
+            value.speechModel,
+            SPEECH_MODELS,
+            DEFAULT_SETTINGS.speechModel,
+        ),
     };
+}
+
+function oneOf<T extends string>(
+    value: unknown,
+    allowed: readonly T[],
+    fallback: T,
+): T {
+    return typeof value === "string" &&
+        (allowed as readonly string[]).includes(value)
+        ? (value as T)
+        : fallback;
 }
 
 export function loadSettings(): MiniMaxSettings {
     try {
-        return normalizeSettings(JSON.parse(readFileSync(settingsPath(), "utf8")));
+        return normalizeSettings(
+            JSON.parse(readFileSync(settingsPath(), "utf8")),
+        );
     } catch {
         return normalizeSettings(undefined);
     }

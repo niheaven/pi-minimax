@@ -1,5 +1,6 @@
 // Footer and command rendering for the Coding Plan quota report.
 
+import type { FooterWindows } from "./config.ts";
 import type { QuotaReport, QuotaWindow } from "./quota.ts";
 
 const BAR_WIDTH = 10;
@@ -21,6 +22,7 @@ export function countdown(
     return `${days}d${hours % 24 ? `${hours % 24}h` : ""}`;
 }
 
+/** Filled circle follows the lowest remaining percentage in the footer. */
 function gauge(percent: number | undefined): string {
     if (percent === undefined) return "◔";
     if (percent >= 75) return "●";
@@ -30,6 +32,7 @@ function gauge(percent: number | undefined): string {
     return "○";
 }
 
+/** Green at 50%+ remaining, yellow at 20%+, red below. */
 function bar(percent: number): string {
     const filled = Math.round(
         (Math.min(100, Math.max(0, percent)) / 100) * BAR_WIDTH,
@@ -41,10 +44,22 @@ function bar(percent: number): string {
     return `\x1b[${color}m${"█".repeat(filled)}\x1b[39m${empty}`;
 }
 
-function usage(percent: number, barEnabled: boolean): string {
+/** `82%`, or a colored bar followed by the percentage when `barEnabled`. */
+export function usage(percent: number, barEnabled = false): string {
     const rounded = `${Math.round(percent)}%`;
     if (!barEnabled || NO_COLOR) return rounded;
     return `${bar(percent)} ${rounded}`;
+}
+
+/** Monochrome bar, so a panel can draw it without colour codes. */
+export function plainBar(percent: number | undefined): string {
+    const share =
+        percent === undefined
+            ? 0
+            : Math.round(
+                  (Math.min(100, Math.max(0, percent)) / 100) * BAR_WIDTH,
+              );
+    return `${"█".repeat(share)}${"░".repeat(BAR_WIDTH - share)}`;
 }
 
 function lowest(values: (number | undefined)[]): number | undefined {
@@ -56,15 +71,19 @@ function lowest(values: (number | undefined)[]): number | undefined {
 
 export function statusText(
     report: QuotaReport,
-    options: { now?: number; windows?: number; bar?: boolean } = {},
+    options: { now?: number; windows?: FooterWindows; bar?: boolean } = {},
 ): string | undefined {
-    if (report.windows.length === 0) return undefined;
-    const { now = Date.now(), windows = 2, bar: barEnabled = false } = options;
-    const shown = report.windows.slice(0, Math.max(1, Math.min(3, windows)));
+    const { now = Date.now(), windows = 1, bar: barEnabled = false } = options;
+    const shown =
+        windows === "all"
+            ? report.windows
+            : report.windows.slice(0, Math.max(1, windows));
+    if (shown.length === 0) return undefined;
     const parts = shown.map(
-        (window) => `${window.label} ${usage(window.percentRemaining, barEnabled)}`,
+        (window) =>
+            `${window.label} ${usage(window.percentRemaining, barEnabled)}`,
     );
-    const reset = countdown(report.windows[0]?.resetsAt, now);
+    const reset = countdown(shown[0]?.resetsAt, now);
     return [
         gauge(lowest(shown.map((window) => window.percentRemaining))),
         ...parts,
@@ -72,21 +91,49 @@ export function statusText(
     ].join(" ");
 }
 
-function rowLine(window: QuotaWindow, now: number): string {
-    const amount =
-        window.used !== undefined && window.limit !== undefined
-            ? ` · ${window.used}/${window.limit} used`
-            : "";
-    const reset = countdown(window.resetsAt, now);
-    return `${window.label.padEnd(3)} ${String(window.percentRemaining).padStart(3)}% left${amount}${
-        reset ? ` · resets in ${reset}` : ""
-    }`;
+function row(
+    icon: string,
+    label: string,
+    percent: number | undefined,
+    detail: string,
+    reset: string | undefined,
+): string {
+    const pct =
+        percent === undefined ? " --" : `${Math.round(percent)}%`.padStart(3);
+    const tail = reset ? ` · ${reset}` : "";
+    return `${icon} ${label.padEnd(2)} ${plainBar(percent)} ${pct}${detail}${tail}`.trimEnd();
 }
 
-export function reportLines(
-    report: QuotaReport,
-    now = Date.now(),
-): string[] {
+/** The report as rows of `gauge label bar percent detail`, shared by the panel. */
+export function reportRows(report: QuotaReport, now = Date.now()): string[] {
+    return report.windows.map((window) =>
+        row(
+            gauge(window.percentRemaining),
+            window.label,
+            window.percentRemaining,
+            windowDetail(window),
+            countdown(window.resetsAt, now),
+        ),
+    );
+}
+
+function windowDetail(window: QuotaWindow): string {
+    if (window.used === undefined || window.limit === undefined) return "";
+    return ` · ${window.used}/${window.limit} used`;
+}
+
+export function quotaTitle(report: QuotaReport): string {
+    return report.windows.length > 0
+        ? "MiniMax Coding Plan quota"
+        : "MiniMax Coding Plan";
+}
+
+/** Detailed report for `/minimax-quota`; the fallback text keeps the errors. */
+export function reportLines(report: QuotaReport, now = Date.now()): string[] {
     if (report.windows.length === 0) return report.errors;
-    return report.windows.map((window) => rowLine(window, now));
+    const lines = reportRows(report, now);
+    if (report.errors.length > 0) {
+        lines.push("", ...report.errors.map((error) => `  ! ${error}`));
+    }
+    return lines;
 }
