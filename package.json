@@ -1,0 +1,62 @@
+{
+    "name": "pi-minimax",
+    "version": "0.1.0",
+    "type": "module",
+    "description": "MiniMax provider for pi: OpenAI Responses, login, Coding Plan quota, web search and media tools",
+    "license": "MIT",
+    "author": "Hsiao-nan Cheung",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/niheaven/pi-minimax.git"
+    },
+    "keywords": [
+        "pi-package",
+        "pi",
+        "pi-coding-agent",
+        "provider",
+        "minimax",
+        "responses",
+        "quota"
+    ],
+    "files": [
+        "extensions",
+        "src",
+        "README.md",
+        "LICENSE"
+    ],
+    "pi": {
+        "extensions": [
+            "./extensions/index.ts"
+        ]
+    },
+    "scripts": {
+        "test": "node --test tests/*.test.ts",
+        "typecheck": "tsc --noEmit",
+        "check": "biome check .",
+        "format": "biome format --write .",
+        "lint": "biome check ."
+    },
+    "engines": {
+        "node": ">=24"
+    },
+    "peerDependencies": {
+        "@earendil-works/pi-ai": "*",
+        "@earendil-works/pi-coding-agent": "*"
+    },
+    "peerDependenciesMeta": {
+        "@earendil-works/pi-ai": {
+            "optional": true
+        },
+        "@earendil-works/pi-coding-agent": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.6.10",
+        "@earendil-works/pi-ai": "^1.7.0",
+        "@earendil-works/pi-coding-agent": "^1.7.0",
+        "@types/node": "^26.6.11",
+        "typebox": "^1.4.7",
+        "typescript": "^7.0.2"
+    }
+}
