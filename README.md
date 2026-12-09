@@ -93,6 +93,8 @@ The two platforms report the same 5-hour and weekly windows with opposite count 
 
 The footer shows the windows you pick in `/minimax-settings`: `1` for the 5-hour window, `2` for 5-hour plus weekly, `all` for every window the plan reports. The used/limit counts and the weekly reset time are in the `/minimax-quota` panel. `/minimax-quota refresh` bypasses the cache. Quota is read with the stored API key, so it needs a login or one of the environment keys above.
 
+The footer is re-applied once a minute while a session is open, so its countdown moves even when no turn ends; the numbers themselves refresh only when the cache expires, at session start, on a model change, or when a setting is edited.
+
 `/minimax-quota` opens a panel with one row per window: a gauge, a bar, the remaining percentage, the used/limit counts and the reset countdown.
 
 ## Commands

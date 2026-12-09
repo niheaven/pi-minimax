@@ -31,6 +31,8 @@ import { registerTools } from "../src/tools.ts";
 const STATUS_KEY = "minimax-quota";
 /** A failed probe is retried soon; a successful one is cached for the refresh TTL. */
 const QUOTA_RETRY_TTL_MS = 10_000;
+/** Re-applies the footer while a session is open; the fetch itself respects the TTL. */
+const QUOTA_TICK_MS = 60_000;
 const MODEL_FETCH_TIMEOUT_MS = 8_000;
 
 function credentialKey(credential: unknown): string | undefined {
@@ -151,6 +153,7 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
     >();
     const quotaInFlight = new Map<string, Promise<QuotaReport>>();
     const quotaLastGood = new Map<string, QuotaReport>();
+    let quotaTicker: ReturnType<typeof setInterval> | undefined;
     /** Model buckets from the last quota report, used to pick the video default. */
     const quotaModels = new Map<string, string[]>();
 
@@ -279,6 +282,19 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
         }
     }
 
+    /** Without this the footer only moves when a turn ends or the model changes. */
+    function startQuotaTicker(ctx: ExtensionContext): void {
+        stopQuotaTicker();
+        quotaTicker = setInterval(() => void updateStatus(ctx), QUOTA_TICK_MS);
+        quotaTicker.unref?.();
+    }
+
+    function stopQuotaTicker(): void {
+        if (quotaTicker === undefined) return;
+        clearInterval(quotaTicker);
+        quotaTicker = undefined;
+    }
+
     pi.registerCommand("minimax-quota", {
         description: "Show MiniMax Coding Plan quota",
         handler: async (args, ctx) => {
@@ -373,6 +389,10 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
     pi.on("session_start", (_event, ctx) => {
         trackProvider(ctx);
         void updateStatus(ctx);
+        startQuotaTicker(ctx);
+    });
+    pi.on("session_shutdown", () => {
+        stopQuotaTicker();
     });
     pi.on("model_select", (_event, ctx) => {
         trackProvider(ctx);
