@@ -1,6 +1,6 @@
 {
     "name": "pi-minimax",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "type": "module",
     "description": "MiniMax provider for pi: OpenAI Responses, login, Coding Plan quota, web search and media tools",
     "license": "MIT",
