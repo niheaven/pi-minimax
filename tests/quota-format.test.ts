@@ -10,6 +10,13 @@ import {
     statusText,
 } from "../src/quota-format.ts";
 
+/** SGR escapes, matched without a literal control character in the source. */
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+
+/** Footer text without the colour escapes and the bar cells. */
+const plain = (value: string | undefined): string =>
+    (value ?? "").replace(ANSI, "").replace(/[█░]+ /g, "");
+
 const window = (
     key: QuotaWindow["key"],
     label: string,
@@ -40,7 +47,7 @@ test("the plain bar fills with the remaining share", () => {
     assert.equal(plainBar(undefined), "░░░░░░░░░░");
 });
 
-test("the panel rows carry the gauge, the bar, the percent and the counts", () => {
+test("the panel rows carry the gauge, the coloured bar, the percent and the counts", () => {
     const rows = reportRows(
         report({
             windows: [
@@ -50,8 +57,14 @@ test("the panel rows carry the gauge, the bar, the percent and the counts", () =
         }),
     );
     assert.equal(rows.length, 2);
-    assert.match(rows[0] ?? "", /^● 5h █+░+ 82% · 54\/300 used/);
-    assert.match(rows[1] ?? "", /^◑ 1w █+░+ 40%$/);
+    // Green at 82% remaining, yellow at 40%; the cells keep their 10 columns.
+    assert.ok((rows[0] ?? "").includes("\u001b[32m"), rows[0]);
+    assert.ok((rows[1] ?? "").includes("\u001b[33m"), rows[1]);
+    assert.match(
+        rows[0] ?? "",
+        /^● 5h .{0,10}████████.{0,6}░░ 82% · 54\/300 used$/,
+    );
+    assert.match(rows[1] ?? "", /^◑ 1w .{0,10}████.{0,6}░░░░░░ 40%$/);
 });
 
 test("the title names the plan once there is a window", () => {
@@ -87,7 +100,8 @@ test("the footer shows the shortest window with its reset", () => {
         }),
         { now, windows: 1 },
     );
-    assert.match(text ?? "", /^● 5h 82% · 1h$/);
+    // Each figure carries the coloured bar; compare the plain text.
+    assert.equal(plain(text), "● 5h 82% · 1h");
 });
 
 test("the footer shows both windows for 2 and for all", () => {
@@ -98,7 +112,7 @@ test("the footer shows both windows for 2 and for all", () => {
     ];
     for (const count of [2, "all"] as const) {
         const text = statusText(report({ windows }), { now, windows: count });
-        assert.match(text ?? "", /^◑ 5h 82% 1w 40% · 1h$/);
+        assert.equal(plain(text), "◑ 5h 82% 1w 40% · 1h");
     }
 });
 

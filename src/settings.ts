@@ -87,13 +87,6 @@ function menuEntries(
                 ),
         },
         {
-            label: `Quota bar: ${settings.quota.bar ? "on" : "off"}`,
-            edit: () =>
-                editChoice(ctx, "Quota bar", ["on", "off"], (value) => {
-                    settings.quota.bar = value === "on";
-                }),
-        },
-        {
             label: `Web search tool: ${settings.webSearch ? "on" : "off"}`,
             edit: () =>
                 editChoice(ctx, "Web search tool", ["on", "off"], (value) => {

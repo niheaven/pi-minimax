@@ -251,7 +251,6 @@ export default async function register(pi: ExtensionAPI): Promise<void> {
             statusText(report, {
                 now: Date.now(),
                 windows: settings.quota.windows,
-                bar: settings.quota.bar,
             }),
         );
     }

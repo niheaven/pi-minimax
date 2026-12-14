@@ -95,7 +95,7 @@ The footer shows the windows you pick in `/minimax-settings`: `1` for the 5-hour
 
 The footer is re-applied once a minute while a session is open, so its countdown moves even when no turn ends; the numbers themselves refresh only when the cache expires, at session start, on a model change, or when a setting is edited.
 
-`/minimax-quota` opens a panel with one row per window: a gauge, a bar, the remaining percentage, the used/limit counts and the reset countdown.
+`/minimax-quota` opens a panel with one row per window: a gauge, a colored bar, the remaining percentage, the used/limit counts and the reset countdown. The panel is the plain titled box every other command opens — no centred overlay. The bar has no switch: it is drawn everywhere, and a terminal without colours gets the same cells unescaped.
 
 ## Commands
 
@@ -115,8 +115,7 @@ The footer is re-applied once a minute while a session is open, so its countdown
     "quota": {
         "show": true,
         "windows": 1,
-        "refreshMinutes": 5,
-        "bar": false
+        "refreshMinutes": 5
     },
     "webSearch": true,
     "media": true,

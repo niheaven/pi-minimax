@@ -77,7 +77,6 @@ export type MiniMaxSettings = {
         /** How many quota windows the footer shows. */
         windows: FooterWindows;
         refreshMinutes: number;
-        bar: boolean;
     };
     /** Inject MiniMax's server-side `web_search` tool into chat requests. */
     webSearch: boolean;
@@ -99,7 +98,7 @@ export type MiniMaxSettings = {
 };
 
 export const DEFAULT_SETTINGS: MiniMaxSettings = {
-    quota: { show: true, windows: 1, refreshMinutes: 5, bar: false },
+    quota: { show: true, windows: 1, refreshMinutes: 5 },
     webSearch: true,
     media: true,
     modelSyncHours: 6,
@@ -165,7 +164,6 @@ export function normalizeSettings(raw: unknown): MiniMaxSettings {
                 1,
                 1440,
             ),
-            bar: booleanOr(quota.bar, DEFAULT_SETTINGS.quota.bar),
         },
         webSearch: booleanOr(value.webSearch, DEFAULT_SETTINGS.webSearch),
         media: booleanOr(value.media, DEFAULT_SETTINGS.media),
