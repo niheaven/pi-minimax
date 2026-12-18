@@ -23,12 +23,7 @@ export type VideoModel =
     | "MiniMax-Hailuo-02"
     | "MiniMax-H3";
 export type VideoResolution =
-    | "auto"
-    | "512P"
-    | "720P"
-    | "768P"
-    | "1080P"
-    | "2K";
+    "auto" | "512P" | "720P" | "768P" | "1080P" | "2K";
 export type SpeechModel =
     | "speech-2.8-hd"
     | "speech-2.8-turbo"
